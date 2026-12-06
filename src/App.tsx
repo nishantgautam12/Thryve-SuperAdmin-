@@ -11,6 +11,7 @@ async function api(path: string, options: RequestInit = {}) {
   const token = localStorage.getItem("thryve_super_admin_access");
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    cache: options.cache ?? "no-store",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
