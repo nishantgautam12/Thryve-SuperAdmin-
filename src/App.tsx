@@ -190,7 +190,7 @@ function CreateSalon() {
     event.preventDefault();
     setError("");
     if (admin.password !== admin.confirmPassword) { setError("Passwords must match"); return; }
-    if (admin.password.length < 12) { setError("Salon admin password must be at least 12 characters."); return; }
+    if (admin.password.length < 8) { setError("Salon admin password must be at least 8 characters."); return; }
     setSaving(true);
     try {
       const data = await api("/admin/salons", {
@@ -260,7 +260,7 @@ function CreateSalon() {
         </FormSection>
         <FormSection title="Salon admin account" subtitle="Credentials for the salon owner">
           <div className="grid two"><Field label="Admin name" value={admin.name} required onChange={(value) => setAdmin({ ...admin, name: value })} /><Field label="Admin email" type="email" value={admin.email} required onChange={(value) => setAdmin({ ...admin, email: value })} /></div>
-          <div className="grid two"><Field label="Password (at least 12 characters)" type="password" value={admin.password} required minLength={12} maxLength={128} onChange={(value) => setAdmin({ ...admin, password: value })} /><Field label="Confirm password" type="password" value={admin.confirmPassword} required minLength={12} maxLength={128} onChange={(value) => setAdmin({ ...admin, confirmPassword: value })} /></div>
+          <div className="grid two"><Field label="Password (at least 8 characters)" type="password" value={admin.password} required minLength={8} maxLength={128} onChange={(value) => setAdmin({ ...admin, password: value })} /><Field label="Confirm password" type="password" value={admin.confirmPassword} required minLength={8} maxLength={128} onChange={(value) => setAdmin({ ...admin, confirmPassword: value })} /></div>
         </FormSection>
         <div className="form-footer"><button className="primary" type="submit" disabled={saving}>{saving ? "Creating salon..." : "Create Salon"}</button></div>
       </form>
