@@ -7,10 +7,42 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.repl
 
 type JsonRecord = Record<string, unknown>;
 
-async function api(path: string, options: RequestInit = {}) {
+let refreshPromise: Promise<string> | null = null;
+
+async function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Session expired");
+        const body = (await res.json()) as { data?: { accessToken?: string } };
+        const nextToken = body.data?.accessToken;
+        if (!nextToken) throw new Error("Session expired");
+        localStorage.setItem("thryve_super_admin_access", nextToken);
+        localStorage.removeItem("thryve_super_admin_refresh");
+        return nextToken;
+      })
+      .catch((err) => {
+        localStorage.removeItem("thryve_super_admin_access");
+        localStorage.removeItem("thryve_super_admin_refresh");
+        throw err;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+async function api(path: string, options: RequestInit = {}, retried = false): Promise<JsonRecord> {
   const token = localStorage.getItem("thryve_super_admin_access");
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: "include",
     cache: options.cache ?? "no-store",
     headers: {
       "Content-Type": "application/json",
@@ -18,6 +50,10 @@ async function api(path: string, options: RequestInit = {}) {
       ...(options.headers ?? {}),
     },
   });
+  if (response.status === 401 && !retried && !/\/auth\/(login|refresh)$/.test(path)) {
+    await refreshAccessToken();
+    return api(path, options, true);
+  }
   const body = await response.json().catch(() => ({ success: false, error: { message: "Invalid server response" } })) as JsonRecord;
   if (!response.ok) {
     const error = body.error as JsonRecord | undefined;
@@ -47,7 +83,7 @@ function LoginPage() {
     try {
       const data = await api("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
       localStorage.setItem("thryve_super_admin_access", String(data.accessToken));
-      localStorage.setItem("thryve_super_admin_refresh", String(data.refreshToken));
+      localStorage.removeItem("thryve_super_admin_refresh");
       navigate("/");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Login failed");
@@ -176,6 +212,7 @@ function CreateSalon() {
     name: "",
     phone: "",
     email: "",
+    password: "",
     profileImageUrl: "",
     availability: "AVAILABLE" as "AVAILABLE" | "OFFLINE",
   });
@@ -189,6 +226,9 @@ function CreateSalon() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (!barber.email.trim()) { setError("Initial barber email is required."); return; }
+    if (barber.password.length < 8) { setError("Initial barber password must be at least 8 characters."); return; }
+    if (barber.email.trim().toLowerCase() === admin.email.trim().toLowerCase()) { setError("Salon owner and initial barber must use different emails."); return; }
     if (admin.password !== admin.confirmPassword) { setError("Passwords must match"); return; }
     if (admin.password.length < 8) { setError("Salon admin password must be at least 8 characters."); return; }
     setSaving(true);
@@ -205,7 +245,8 @@ function CreateSalon() {
           barber: {
             name: barber.name,
             phone: barber.phone || undefined,
-            email: barber.email || undefined,
+            email: barber.email.trim(),
+            password: barber.password,
             profileImageUrl: barber.profileImageUrl || undefined,
             availability: barber.availability,
           },
@@ -243,10 +284,10 @@ function CreateSalon() {
           <Field label="Full address" value={salon.line1} onChange={(value) => setSalon({ ...salon, line1: value })} />
           <div className="grid three"><Field label="City" value={salon.city} onChange={(value) => setSalon({ ...salon, city: value })} /><Field label="State" value={salon.state} onChange={(value) => setSalon({ ...salon, state: value })} /><Field label="Postal code" value={salon.postalCode} onChange={(value) => setSalon({ ...salon, postalCode: value })} /></div>
         </FormSection>
-        <FormSection title="Initial barber" subtitle="The first barber profile for this salon">
+        <FormSection title="Initial barber" subtitle="Mandatory first barber login credentials for this salon">
           <div className="grid two"><Field label="Barber name" value={barber.name} required onChange={(value) => setBarber({ ...barber, name: value })} /><Field label="Phone number (optional)" value={barber.phone} onChange={(value) => setBarber({ ...barber, phone: value })} /></div>
-          <div className="grid two"><Field label="Email (optional)" type="email" value={barber.email} onChange={(value) => setBarber({ ...barber, email: value })} /><Field label="Profile image URL (optional)" value={barber.profileImageUrl} onChange={(value) => setBarber({ ...barber, profileImageUrl: value })} /></div>
-          <label className="field">Initial availability<select value={barber.availability} onChange={(event) => setBarber({ ...barber, availability: event.target.value as "AVAILABLE" | "OFFLINE" })}><option value="AVAILABLE">Available for customers</option><option value="OFFLINE">Offline</option></select></label>
+          <div className="grid two"><Field label="Barber email (required)" type="email" required value={barber.email} onChange={(value) => setBarber({ ...barber, email: value })} /><Field label="Barber password (8+ characters)" type="password" required minLength={8} maxLength={128} value={barber.password} onChange={(value) => setBarber({ ...barber, password: value })} /></div>
+          <div className="grid two"><Field label="Profile image URL (optional)" value={barber.profileImageUrl} onChange={(value) => setBarber({ ...barber, profileImageUrl: value })} /><label className="field">Initial availability<select value={barber.availability} onChange={(event) => setBarber({ ...barber, availability: event.target.value as "AVAILABLE" | "OFFLINE" })}><option value="AVAILABLE">Available for customers</option><option value="OFFLINE">Offline</option></select></label></div>
         </FormSection>
         <FormSection title="Services" subtitle="Add the services customers can select">
           {services.map((service, index) => (
