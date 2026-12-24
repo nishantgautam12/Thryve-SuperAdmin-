@@ -72,7 +72,12 @@ async function api(path: string, options: RequestInit = {}, retried = false): Pr
   return body.data as JsonRecord;
 }
 
-async function uploadImage(salonId: string, resourceType: "salon-logo" | "salon-cover" | "service" | "barber-avatar", file: File, onProgress?: (progress: number) => void) {
+async function uploadImage(
+  salonId: string,
+  resourceType: "salon-logo" | "salon-cover" | "salon-gallery" | "service" | "barber-avatar",
+  file: File,
+  onProgress?: (progress: number) => void,
+) {
   if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type)) throw new Error("Only JPEG, PNG, WebP, or AVIF images are allowed.");
   if (file.size > 5 * 1024 * 1024) throw new Error("Image must be 5 MB or smaller.");
   const signature = await api(`/salons/${salonId}/media/upload-signature`, {
@@ -238,28 +243,56 @@ function formatAddress(address: unknown) {
   return [value.line1, value.city, value.state, value.postalCode].filter(Boolean).join(", ") || "-";
 }
 
-type ServiceDraft = { name: string; description: string; price: string; estimatedDuration: string; active: boolean };
+type ServiceDraft = { name: string; description: string; price: string; estimatedDuration: string; active: boolean; imageFile?: File | null };
 
-function ImageUploader({ label, value, onFile, disabled }: { label: string; value: string; onFile: (file: File) => void; disabled?: boolean }) {
+function ImageUploader({
+  label,
+  value,
+  onFile,
+  onClear,
+  disabled,
+  aspect = "wide",
+}: {
+  label: string;
+  value: string;
+  onFile: (file: File) => void;
+  onClear?: () => void;
+  disabled?: boolean;
+  aspect?: "square" | "wide";
+}) {
   const [preview, setPreview] = useState(value);
   useEffect(() => setPreview(value), [value]);
   return (
     <div className="image-uploader">
       <span className="image-uploader-label">{label}</span>
-      <label className="image-uploader-drop">
-        {preview ? <img src={preview} alt="" /> : <span><strong>Choose image</strong><small>JPEG, PNG, WebP or AVIF · 5 MB max</small></span>}
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/avif"
-          disabled={disabled}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            setPreview(URL.createObjectURL(file));
-            onFile(file);
-          }}
-        />
-      </label>
+      <div className={`image-uploader-drop ${aspect === "square" ? "is-square" : ""}`}>
+        <label className="image-uploader-trigger">
+          {preview ? <img src={preview} alt="" /> : <span><strong>Drop image or browse</strong><small>JPEG, PNG, WebP or AVIF · 5 MB max</small></span>}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif"
+            disabled={disabled}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              setPreview(URL.createObjectURL(file));
+              onFile(file);
+            }}
+          />
+        </label>
+        {preview && onClear && !disabled && (
+          <button
+            type="button"
+            className="image-uploader-clear"
+            onClick={() => {
+              setPreview("");
+              onClear();
+            }}
+          >
+            Remove
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -271,6 +304,7 @@ function CreateSalon() {
   const [salon, setSalon] = useState({ name: "", description: "", phone: "", contactEmail: "", line1: "", city: "", state: "", postalCode: "", logoUrl: "", coverImageUrl: "", timezone: "Asia/Kolkata" });
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
   const [barber, setBarber] = useState({
     name: "",
     phone: "",
@@ -279,10 +313,11 @@ function CreateSalon() {
     profileImageUrl: "",
     availability: "AVAILABLE" as "AVAILABLE" | "OFFLINE",
   });
-  const [services, setServices] = useState<ServiceDraft[]>([{ name: "", description: "", price: "", estimatedDuration: "30", active: true }]);
+  const [barberFile, setBarberFile] = useState<File | null>(null);
+  const [services, setServices] = useState<ServiceDraft[]>([{ name: "", description: "", price: "", estimatedDuration: "30", active: true, imageFile: null }]);
   const [admin, setAdmin] = useState({ name: "", email: "", password: "", confirmPassword: "" });
 
-  function updateService(index: number, field: keyof ServiceDraft, value: string | boolean) {
+  function updateService(index: number, field: keyof ServiceDraft, value: string | boolean | File | null) {
     setServices((current) => current.map((service, itemIndex) => itemIndex === index ? { ...service, [field]: value } : service));
   }
 
@@ -329,26 +364,69 @@ function CreateSalon() {
       if (typeof createdSalon?.id !== "string") {
         throw new Error("Salon was created, but the server returned no salon ID.");
       }
+      const salonId = createdSalon.id;
       let logoUrl = salon.logoUrl;
+      let logoPublicId: string | undefined;
       let coverImageUrl = salon.coverImageUrl;
+      let coverImagePublicId: string | undefined;
+      const galleryImages: Array<{ url: string; publicId: string }> = [];
+
       if (logoFile) {
-        const uploaded = await uploadImage(createdSalon.id, "salon-logo", logoFile);
+        const uploaded = await uploadImage(salonId, "salon-logo", logoFile);
         logoUrl = uploaded.url;
+        logoPublicId = uploaded.publicId;
       }
       if (coverFile) {
-        const uploaded = await uploadImage(createdSalon.id, "salon-cover", coverFile);
+        const uploaded = await uploadImage(salonId, "salon-cover", coverFile);
         coverImageUrl = uploaded.url;
+        coverImagePublicId = uploaded.publicId;
       }
-      if (logoUrl || coverImageUrl) {
-        await api(`/admin/salons/${createdSalon.id}`, {
+      for (const file of galleryFiles) {
+        const uploaded = await uploadImage(salonId, "salon-gallery", file);
+        galleryImages.push({ url: uploaded.url, publicId: uploaded.publicId });
+      }
+      if (logoUrl || coverImageUrl || galleryImages.length > 0) {
+        await api(`/admin/salons/${salonId}`, {
           method: "PATCH",
           body: JSON.stringify({
             ...(logoUrl ? { logoUrl } : {}),
+            ...(logoPublicId ? { logoPublicId } : {}),
             ...(coverImageUrl ? { coverImageUrl } : {}),
+            ...(coverImagePublicId ? { coverImagePublicId } : {}),
+            ...(galleryImages.length > 0 ? { galleryImages } : {}),
           }),
         });
       }
-      navigate(`/salons/${createdSalon.id}`);
+
+      const createdBarbers = (createdSalon.barbers as JsonRecord[] | undefined) ?? [];
+      if (barberFile && typeof createdBarbers[0]?.id === "string") {
+        const uploadedBarber = await uploadImage(salonId, "barber-avatar", barberFile);
+        await api(`/admin/salons/${salonId}/barbers/${createdBarbers[0].id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            profileImageUrl: uploadedBarber.url,
+            profileImagePublicId: uploadedBarber.publicId,
+          }),
+        });
+      }
+
+      const createdServices = (createdSalon.services as JsonRecord[] | undefined) ?? [];
+      for (const service of services) {
+        if (!service.imageFile) continue;
+        const match = createdServices.find((item) => String(item.name).toLowerCase() === service.name.trim().toLowerCase());
+        if (typeof match?.id === "string") {
+          const uploadedService = await uploadImage(salonId, "service", service.imageFile);
+          await api(`/salons/${salonId}/services/${match.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              imageUrl: uploadedService.url,
+              imagePublicId: uploadedService.publicId,
+            }),
+          });
+        }
+      }
+
+      navigate(`/salons/${salonId}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Salon creation failed");
     } finally {
@@ -361,13 +439,38 @@ function CreateSalon() {
       <header className="page-header"><div><p className="eyebrow">SALON NETWORK</p><h1>Create New Salon</h1></div><Link className="secondary" to="/">Cancel</Link></header>
       {error && <div className="alert error">{error}</div>}
       <form className="create-form" onSubmit={submit}>
-        <FormSection title="Salon information" subtitle="Core profile and contact details">
+        <FormSection title="Salon information" subtitle="Core profile, photos, and contact details">
           <div className="grid two"><Field label="Salon name" value={salon.name} required onChange={(value) => setSalon({ ...salon, name: value })} /><Field label="Phone number" value={salon.phone} onChange={(value) => setSalon({ ...salon, phone: value })} /></div>
           <Field label="Salon description" value={salon.description} textarea onChange={(value) => setSalon({ ...salon, description: value })} />
           <div className="grid two"><Field label="Email" type="email" value={salon.contactEmail} onChange={(value) => setSalon({ ...salon, contactEmail: value })} /><Field label="Timezone" value={salon.timezone} required onChange={(value) => setSalon({ ...salon, timezone: value })} /></div>
           <div className="grid two">
-            <ImageUploader label="Salon logo" value={salon.logoUrl} onFile={(file) => setLogoFile(file)} />
-            <ImageUploader label="Cover image" value={salon.coverImageUrl} onFile={(file) => setCoverFile(file)} />
+            <ImageUploader label="Salon logo" aspect="square" value={salon.logoUrl} onFile={(file) => setLogoFile(file)} onClear={() => setLogoFile(null)} />
+            <ImageUploader label="Cover image" value={salon.coverImageUrl} onFile={(file) => setCoverFile(file)} onClear={() => setCoverFile(null)} />
+          </div>
+          <div className="image-uploader">
+            <span className="image-uploader-label">Salon gallery photos (for 3D landing deck)</span>
+            <label className="image-uploader-drop">
+              <span><strong>Choose salon gallery photos</strong><small>{galleryFiles.length ? `${galleryFiles.length} photo(s) selected` : "Select multiple JPEG, PNG, WebP or AVIF images"}</small></span>
+              <input
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  if (files.length) setGalleryFiles((current) => [...current, ...files].slice(0, 12));
+                }}
+              />
+            </label>
+            {galleryFiles.length > 0 && (
+              <div className="gallery-preview-grid">
+                {galleryFiles.map((file, idx) => (
+                  <div className="gallery-preview-chip" key={`${file.name}-${idx}`}>
+                    <img src={URL.createObjectURL(file)} alt="" />
+                    <button type="button" onClick={() => setGalleryFiles((curr) => curr.filter((_, i) => i !== idx))}>Remove</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <Field label="Full address" value={salon.line1} onChange={(value) => setSalon({ ...salon, line1: value })} />
           <div className="grid three"><Field label="City" value={salon.city} onChange={(value) => setSalon({ ...salon, city: value })} /><Field label="State" value={salon.state} onChange={(value) => setSalon({ ...salon, state: value })} /><Field label="Postal code" value={salon.postalCode} onChange={(value) => setSalon({ ...salon, postalCode: value })} /></div>
@@ -375,17 +478,21 @@ function CreateSalon() {
         <FormSection title="Initial barber" subtitle="Mandatory first barber login credentials for this salon">
           <div className="grid two"><Field label="Barber name" value={barber.name} required onChange={(value) => setBarber({ ...barber, name: value })} /><Field label="Phone number (optional)" value={barber.phone} onChange={(value) => setBarber({ ...barber, phone: value })} /></div>
           <div className="grid two"><Field label="Barber email (required)" type="email" required value={barber.email} onChange={(value) => setBarber({ ...barber, email: value })} /><Field label="Barber password (8+ characters)" type="password" required minLength={8} maxLength={128} value={barber.password} onChange={(value) => setBarber({ ...barber, password: value })} /></div>
-          <div className="grid two"><Field label="Profile image URL (optional)" value={barber.profileImageUrl} onChange={(value) => setBarber({ ...barber, profileImageUrl: value })} /><label className="field">Initial availability<select value={barber.availability} onChange={(event) => setBarber({ ...barber, availability: event.target.value as "AVAILABLE" | "OFFLINE" })}><option value="AVAILABLE">Available for customers</option><option value="OFFLINE">Offline</option></select></label></div>
+          <div className="grid two">
+            <ImageUploader label="Barber profile photo (optional)" aspect="square" value={barber.profileImageUrl} onFile={(file) => setBarberFile(file)} onClear={() => setBarberFile(null)} />
+            <label className="field">Initial availability<select value={barber.availability} onChange={(event) => setBarber({ ...barber, availability: event.target.value as "AVAILABLE" | "OFFLINE" })}><option value="AVAILABLE">Available for customers</option><option value="OFFLINE">Offline</option></select></label>
+          </div>
         </FormSection>
         <FormSection title="Services" subtitle="Add the services customers can select">
           {services.map((service, index) => (
             <div className="service-row" key={index}>
               <div className="grid three"><Field label="Service name" value={service.name} required onChange={(value) => updateService(index, "name", value)} /><Field label="Price" type="number" min={0} step="0.01" value={service.price} required onChange={(value) => updateService(index, "price", value)} /><Field label="Duration (minutes)" type="number" min={1} max={720} step={1} value={service.estimatedDuration} required onChange={(value) => updateService(index, "estimatedDuration", value)} /></div>
               <Field label="Description (optional)" value={service.description} onChange={(value) => updateService(index, "description", value)} />
+              <ImageUploader label="Service image (optional)" value="" onFile={(file) => updateService(index, "imageFile", file)} onClear={() => updateService(index, "imageFile", null)} />
               <div className="service-actions"><label className="checkbox"><input type="checkbox" checked={service.active} onChange={(event) => updateService(index, "active", event.target.checked)} /> Active</label>{services.length > 1 && <button type="button" className="danger-link" onClick={() => setServices((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>}</div>
             </div>
           ))}
-          <button type="button" className="secondary" onClick={() => setServices((current) => [...current, { name: "", description: "", price: "", estimatedDuration: "30", active: true }])}>+ Add service</button>
+          <button type="button" className="secondary" onClick={() => setServices((current) => [...current, { name: "", description: "", price: "", estimatedDuration: "30", active: true, imageFile: null }])}>+ Add service</button>
         </FormSection>
         <FormSection title="Salon admin account" subtitle="Credentials for the salon owner">
           <div className="grid two"><Field label="Admin name" value={admin.name} required onChange={(value) => setAdmin({ ...admin, name: value })} /><Field label="Admin email" type="email" value={admin.email} required onChange={(value) => setAdmin({ ...admin, email: value })} /></div>
@@ -411,11 +518,55 @@ function SalonDetails() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [updatingBarberId, setUpdatingBarberId] = useState<string | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   useEffect(() => {
     if (salonId) api(`/admin/salons/${salonId}`).then((value) => setSalon(value.salon as JsonRecord)).catch((caught) => setError(caught.message));
   }, [salonId]);
   const qr = salon?.qr as JsonRecord | null;
   const barbers = (salon?.barbers as JsonRecord[] | undefined) ?? [];
+  const gallery = (salon?.galleryImages as Array<{ url: string; publicId: string }> | undefined) ?? [];
+
+  async function refreshSalon() {
+    if (!salonId) return;
+    const refreshed = await api(`/admin/salons/${salonId}`);
+    setSalon(refreshed.salon as JsonRecord);
+  }
+
+  async function uploadSalonMedia(type: "salon-logo" | "salon-cover" | "salon-gallery", file: File) {
+    if (!salonId) return;
+    setError("");
+    setUploadingMedia(true);
+    try {
+      const uploaded = await uploadImage(salonId, type, file);
+      if (type === "salon-logo") {
+        await api(`/admin/salons/${salonId}`, { method: "PATCH", body: JSON.stringify({ logoUrl: uploaded.url, logoPublicId: uploaded.publicId }) });
+      } else if (type === "salon-cover") {
+        await api(`/admin/salons/${salonId}`, { method: "PATCH", body: JSON.stringify({ coverImageUrl: uploaded.url, coverImagePublicId: uploaded.publicId }) });
+      } else {
+        await api(`/admin/salons/${salonId}`, { method: "PATCH", body: JSON.stringify({ galleryImages: [...gallery, { url: uploaded.url, publicId: uploaded.publicId }] }) });
+      }
+      await refreshSalon();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Image upload failed");
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  async function removeGalleryPhoto(index: number) {
+    if (!salonId) return;
+    setUploadingMedia(true);
+    try {
+      const next = gallery.filter((_, i) => i !== index);
+      await api(`/admin/salons/${salonId}`, { method: "PATCH", body: JSON.stringify({ galleryImages: next }) });
+      await refreshSalon();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update gallery");
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
   async function updateBarberAvailability(barberId: string, availability: "AVAILABLE" | "OFFLINE") {
     if (!salonId) return;
     setError("");
@@ -455,6 +606,30 @@ function SalonDetails() {
         <section className="panel info-panel">
           <div className="panel-heading"><div><p className="eyebrow">PROFILE</p><h2>Salon information</h2></div><span className={`status ${String(salon.status).toLowerCase()}`}>{String(salon.status)}</span></div>
           <dl><dt>Address</dt><dd>{address}</dd><dt>Admin email</dt><dd>{String(salon.adminEmail ?? "-")}</dd><dt>Phone</dt><dd>{String(salon.phone ?? "-")}</dd></dl>
+          <h3>Salon Media &amp; Gallery</h3>
+          <div className="details-media-box">
+            <div className="grid two">
+              <ImageUploader label="Salon logo" aspect="square" value={String(salon.logoUrl ?? "")} disabled={uploadingMedia} onFile={(file) => void uploadSalonMedia("salon-logo", file)} />
+              <ImageUploader label="Cover photo" value={String(salon.coverImageUrl ?? "")} disabled={uploadingMedia} onFile={(file) => void uploadSalonMedia("salon-cover", file)} />
+            </div>
+            <div className="image-uploader">
+              <span className="image-uploader-label">Salon gallery photos ({gallery.length}/12)</span>
+              <label className="image-uploader-drop">
+                <span><strong>{uploadingMedia ? "Uploading..." : "Add gallery photo"}</strong><small>Shown in the 3D sliding deck on the customer landing page</small></span>
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={uploadingMedia || gallery.length >= 12} onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadSalonMedia("salon-gallery", f); }} />
+              </label>
+              {gallery.length > 0 && (
+                <div className="gallery-preview-grid">
+                  {gallery.map((item, idx) => (
+                    <div className="gallery-preview-chip" key={`${item.publicId}-${idx}`}>
+                      <img src={item.url} alt="" />
+                      <button type="button" onClick={() => void removeGalleryPhoto(idx)}>Remove</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
           <h3>Barbers</h3>
           {barbers.map((barber) => {
             const barberId = String(barber.id);

@@ -97,11 +97,19 @@ td { padding: 16px; border-top: 1px solid #F0EEF4; vertical-align: middle; }
 .customer-link { display: inline-block; margin-top: 14px; }
 .image-uploader { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
 .image-uploader-label { font-size: 13px; font-weight: 700; color: var(--charcoal); }
-.image-uploader-drop { min-height: 150px; border: 1px dashed #BDB7D1; border-radius: 12px; background: #FAF9FC; display: grid; place-items: center; text-align: center; overflow: hidden; cursor: pointer; }
-.image-uploader-drop img { width: 100%; height: 150px; object-fit: cover; }
+.image-uploader-drop { position: relative; min-height: 150px; border: 1px dashed #BDB7D1; border-radius: 12px; background: #FAF9FC; display: grid; place-items: center; text-align: center; overflow: hidden; }
+.image-uploader-drop.is-square { max-width: 190px; aspect-ratio: 1; min-height: 160px; }
+.image-uploader-trigger { display: grid; place-items: center; width: 100%; height: 100%; cursor: pointer; }
+.image-uploader-drop img { width: 100%; height: 160px; object-fit: cover; display: block; }
 .image-uploader-drop span { display: grid; gap: 5px; padding: 16px; }
 .image-uploader-drop small { color: var(--muted); }
 .image-uploader-drop input { display: none; }
+.image-uploader-clear { position: absolute; right: 8px; bottom: 8px; border: 0; border-radius: 8px; background: rgba(255,255,255,0.92); color: #8B3F5C; font-size: 11px; font-weight: 800; padding: 5px 9px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.14); }
+.gallery-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-top: 10px; }
+.gallery-preview-chip { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid #ECEAF1; background: #FAF9FC; }
+.gallery-preview-chip img { width: 100%; height: 84px; object-fit: cover; display: block; }
+.gallery-preview-chip button { position: absolute; right: 4px; bottom: 4px; border: 0; border-radius: 6px; background: rgba(255,255,255,0.92); color: #8B3F5C; font-size: 10px; font-weight: 800; padding: 3px 6px; cursor: pointer; }
+.details-media-box { padding: 0 22px 12px; }
 
 @media (max-width: 980px) {
   .app-shell { grid-template-columns: 180px minmax(0, 1fr); }
