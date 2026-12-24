@@ -11,19 +11,22 @@ let refreshPromise: Promise<string> | null = null;
 
 async function refreshAccessToken(): Promise<string> {
   if (!refreshPromise) {
+    const storedRefresh = localStorage.getItem("thryve_super_admin_refresh");
     refreshPromise = fetch(`${API_BASE}/auth/refresh`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
+      body: JSON.stringify(storedRefresh ? { refreshToken: storedRefresh } : {}),
     })
       .then(async (res) => {
         if (!res.ok) throw new Error("Session expired");
-        const body = (await res.json()) as { data?: { accessToken?: string } };
+        const body = (await res.json()) as { data?: { accessToken?: string; refreshToken?: string } };
         const nextToken = body.data?.accessToken;
         if (!nextToken) throw new Error("Session expired");
         localStorage.setItem("thryve_super_admin_access", nextToken);
-        localStorage.removeItem("thryve_super_admin_refresh");
+        if (body.data?.refreshToken) {
+          localStorage.setItem("thryve_super_admin_refresh", body.data.refreshToken);
+        }
         return nextToken;
       })
       .catch((err) => {
@@ -115,7 +118,9 @@ function LoginPage() {
     try {
       const data = await api("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
       localStorage.setItem("thryve_super_admin_access", String(data.accessToken));
-      localStorage.removeItem("thryve_super_admin_refresh");
+      if (typeof data.refreshToken === "string") {
+        localStorage.setItem("thryve_super_admin_refresh", data.refreshToken);
+      }
       navigate("/");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Login failed");
