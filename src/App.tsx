@@ -69,6 +69,38 @@ async function api(path: string, options: RequestInit = {}, retried = false): Pr
   return body.data as JsonRecord;
 }
 
+async function uploadImage(salonId: string, resourceType: "salon-logo" | "salon-cover" | "service" | "barber-avatar", file: File, onProgress?: (progress: number) => void) {
+  if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type)) throw new Error("Only JPEG, PNG, WebP, or AVIF images are allowed.");
+  if (file.size > 5 * 1024 * 1024) throw new Error("Image must be 5 MB or smaller.");
+  const signature = await api(`/salons/${salonId}/media/upload-signature`, {
+    method: "POST",
+    body: JSON.stringify({ resourceType, contentType: file.type, fileSizeBytes: file.size }),
+  });
+  const form = new FormData();
+  form.append("file", file);
+  form.append("api_key", String(signature.apiKey));
+  form.append("timestamp", String(signature.timestamp));
+  form.append("signature", String(signature.signature));
+  form.append("folder", String(signature.folder));
+  form.append("allowed_formats", (signature.allowedFormats as string[]).join(","));
+  return await new Promise<{ url: string; publicId: string }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", String(signature.uploadUrl));
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      try {
+        const uploaded = JSON.parse(xhr.responseText) as JsonRecord;
+        if (xhr.status >= 200 && xhr.status < 300) resolve({ url: String(uploaded.secure_url), publicId: String(uploaded.public_id) });
+        else reject(new Error("Image upload failed"));
+      } catch { reject(new Error("Image upload failed")); }
+    };
+    xhr.onerror = () => reject(new Error("Unable to connect to the image uploader"));
+    xhr.send(form);
+  });
+}
+
 function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -203,11 +235,37 @@ function formatAddress(address: unknown) {
 
 type ServiceDraft = { name: string; description: string; price: string; estimatedDuration: string; active: boolean };
 
+function ImageUploader({ label, value, onFile, disabled }: { label: string; value: string; onFile: (file: File) => void; disabled?: boolean }) {
+  const [preview, setPreview] = useState(value);
+  useEffect(() => setPreview(value), [value]);
+  return (
+    <div className="image-uploader">
+      <span className="image-uploader-label">{label}</span>
+      <label className="image-uploader-drop">
+        {preview ? <img src={preview} alt="" /> : <span><strong>Choose image</strong><small>JPEG, PNG, WebP or AVIF · 5 MB max</small></span>}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          disabled={disabled}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            setPreview(URL.createObjectURL(file));
+            onFile(file);
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
 function CreateSalon() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [salon, setSalon] = useState({ name: "", description: "", phone: "", contactEmail: "", line1: "", city: "", state: "", postalCode: "", logoUrl: "" });
+  const [salon, setSalon] = useState({ name: "", description: "", phone: "", contactEmail: "", line1: "", city: "", state: "", postalCode: "", logoUrl: "", coverImageUrl: "", timezone: "Asia/Kolkata" });
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
   const [barber, setBarber] = useState({
     name: "",
     phone: "",
@@ -241,6 +299,8 @@ function CreateSalon() {
           phone: salon.phone || undefined,
           contactEmail: salon.contactEmail || undefined,
           logoUrl: salon.logoUrl || undefined,
+          coverImageUrl: salon.coverImageUrl || undefined,
+          timezone: salon.timezone,
           address: { line1: salon.line1, city: salon.city, state: salon.state, postalCode: salon.postalCode },
           barber: {
             name: barber.name,
@@ -264,6 +324,25 @@ function CreateSalon() {
       if (typeof createdSalon?.id !== "string") {
         throw new Error("Salon was created, but the server returned no salon ID.");
       }
+      let logoUrl = salon.logoUrl;
+      let coverImageUrl = salon.coverImageUrl;
+      if (logoFile) {
+        const uploaded = await uploadImage(createdSalon.id, "salon-logo", logoFile);
+        logoUrl = uploaded.url;
+      }
+      if (coverFile) {
+        const uploaded = await uploadImage(createdSalon.id, "salon-cover", coverFile);
+        coverImageUrl = uploaded.url;
+      }
+      if (logoUrl || coverImageUrl) {
+        await api(`/admin/salons/${createdSalon.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            ...(logoUrl ? { logoUrl } : {}),
+            ...(coverImageUrl ? { coverImageUrl } : {}),
+          }),
+        });
+      }
       navigate(`/salons/${createdSalon.id}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Salon creation failed");
@@ -280,7 +359,11 @@ function CreateSalon() {
         <FormSection title="Salon information" subtitle="Core profile and contact details">
           <div className="grid two"><Field label="Salon name" value={salon.name} required onChange={(value) => setSalon({ ...salon, name: value })} /><Field label="Phone number" value={salon.phone} onChange={(value) => setSalon({ ...salon, phone: value })} /></div>
           <Field label="Salon description" value={salon.description} textarea onChange={(value) => setSalon({ ...salon, description: value })} />
-          <div className="grid two"><Field label="Email" type="email" value={salon.contactEmail} onChange={(value) => setSalon({ ...salon, contactEmail: value })} /><Field label="Logo URL (optional)" value={salon.logoUrl} onChange={(value) => setSalon({ ...salon, logoUrl: value })} /></div>
+          <div className="grid two"><Field label="Email" type="email" value={salon.contactEmail} onChange={(value) => setSalon({ ...salon, contactEmail: value })} /><Field label="Timezone" value={salon.timezone} required onChange={(value) => setSalon({ ...salon, timezone: value })} /></div>
+          <div className="grid two">
+            <ImageUploader label="Salon logo" value={salon.logoUrl} onFile={(file) => setLogoFile(file)} />
+            <ImageUploader label="Cover image" value={salon.coverImageUrl} onFile={(file) => setCoverFile(file)} />
+          </div>
           <Field label="Full address" value={salon.line1} onChange={(value) => setSalon({ ...salon, line1: value })} />
           <div className="grid three"><Field label="City" value={salon.city} onChange={(value) => setSalon({ ...salon, city: value })} /><Field label="State" value={salon.state} onChange={(value) => setSalon({ ...salon, state: value })} /><Field label="Postal code" value={salon.postalCode} onChange={(value) => setSalon({ ...salon, postalCode: value })} /></div>
         </FormSection>
