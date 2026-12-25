@@ -152,11 +152,8 @@ function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-brand">
-        <div className="brand-mark"><img src="/thryve-logo.png" alt="Thryve" /></div>
-        <div>
-          <strong>Thryve</strong>
-          <span>Super Admin</span>
-        </div>
+        <img className="brand-wordmark" src="/thryve-logo.png" alt="Thryve" />
+        <span>Super Admin</span>
       </section>
       <form className="login-card" onSubmit={submit}>
         <p className="eyebrow">SECURE PORTAL</p>
@@ -190,7 +187,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <Link className="brand" to="/"><div className="brand-mark"><img src="/thryve-logo.png" alt="Thryve" /></div><div><strong>Thryve</strong><span>Super Admin</span></div></Link>
+        <Link className="brand" to="/">
+          <img className="brand-wordmark" src="/thryve-logo.png" alt="Thryve" />
+          <span>Super Admin</span>
+        </Link>
         <nav>
           <Link className={`nav-item ${isDirectory ? "active" : ""}`} to="/">Salon directory</Link>
           <Link className={`nav-item ${isCreate ? "active" : ""}`} to="/salons/new">Create salon</Link>
