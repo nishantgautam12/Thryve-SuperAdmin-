@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { NotificationBell } from "./NotificationBell";
 import "./App.css";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") ?? "http://localhost:3000/api/v1";
@@ -176,6 +177,10 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isDirectory = location.pathname === "/" || (location.pathname.startsWith("/salons/") && location.pathname !== "/salons/new");
+  const isCreate = location.pathname === "/salons/new";
+
   async function logout() {
     try { await api("/auth/logout", { method: "POST" }); } catch { /* local logout remains safe */ }
     localStorage.removeItem("thryve_super_admin_access");
@@ -187,12 +192,18 @@ function Shell({ children }: { children: React.ReactNode }) {
       <aside className="sidebar">
         <Link className="brand" to="/"><div className="brand-mark">T</div><div><strong>Thryve</strong><span>Super Admin</span></div></Link>
         <nav>
-          <Link className="nav-item active" to="/">Salon directory</Link>
-          <Link className="nav-item" to="/salons/new">Create salon</Link>
+          <Link className={`nav-item ${isDirectory ? "active" : ""}`} to="/">Salon directory</Link>
+          <Link className={`nav-item ${isCreate ? "active" : ""}`} to="/salons/new">Create salon</Link>
         </nav>
         <button className="logout" type="button" onClick={logout}>Sign out</button>
       </aside>
-      <main className="content">{children}</main>
+      <div className="content-column">
+        <header className="topbar">
+          <div className="topbar-status"><span className="topbar-dot" />Platform Console</div>
+          <NotificationBell apiFetch={(path, opts) => api(path, opts)} />
+        </header>
+        <main className="content">{children}</main>
+      </div>
     </div>
   );
 }
@@ -242,10 +253,23 @@ function SalonDirectory() {
   const pageCount = Math.max(1, Math.ceil(filteredSalons.length / pageSize));
   const visibleSalons = filteredSalons.slice((page - 1) * pageSize, page * pageSize);
 
+  const activeCount = salons.filter((s) => s.status === "ACTIVE").length;
+  const suspendedCount = salons.filter((s) => s.status === "SUSPENDED").length;
+  const totalStaff = salons.reduce((sum, s) => sum + Number(s.staffCount ?? 0), 0);
+  const completedOnboarding = salons.filter(
+    (s) => Number(s.onboarding?.completedSteps ?? 0) >= Number(s.onboarding?.totalSteps ?? 4),
+  ).length;
+
   return (
     <Shell>
       <header className="page-header"><div><p className="eyebrow">SALON NETWORK</p><h1>Salon Directory</h1></div><Link className="primary" to="/salons/new">+ Create New Salon</Link></header>
       {error && <div className="alert error" role="alert">{error}</div>}
+      <section className="stats" aria-label="Platform overview">
+        <article className="stat-card"><span>Total salons</span><strong>{loading ? "—" : salons.length}</strong></article>
+        <article className="stat-card"><span>Active salons</span><strong className="stat-green">{loading ? "—" : activeCount}</strong></article>
+        <article className="stat-card"><span>Suspended</span><strong className={suspendedCount > 0 ? "stat-rose" : ""}>{loading ? "—" : suspendedCount}</strong></article>
+        <article className="stat-card"><span>Total staff · Ready</span><strong>{loading ? "—" : `${totalStaff} · ${completedOnboarding}/${salons.length}`}</strong></article>
+      </section>
       <section className="panel">
         <div className="directory-toolbar">
           <label className="directory-search">
