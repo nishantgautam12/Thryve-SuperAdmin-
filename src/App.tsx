@@ -152,7 +152,7 @@ function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-brand">
-        <img className="brand-wordmark" src="/thryve-logo.png" alt="Thryve" />
+        <img className="brand-wordmark" src="/thryve-wordmark.png" alt="Thryve" />
         <span>Super Admin</span>
       </section>
       <form className="login-card" onSubmit={submit}>
@@ -188,7 +188,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="app-shell">
       <aside className="sidebar">
         <Link className="brand" to="/">
-          <img className="brand-wordmark" src="/thryve-logo.png" alt="Thryve" />
+          <img className="brand-wordmark" src="/thryve-wordmark.png" alt="Thryve" />
           <span>Super Admin</span>
         </Link>
         <nav>

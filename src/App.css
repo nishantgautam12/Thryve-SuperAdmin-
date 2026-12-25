@@ -30,7 +30,7 @@ h1, h2, h3, strong, .brand { font-family: Manrope, Inter, Arial, sans-serif; }
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
 .sidebar { position: sticky; top: 0; height: 100vh; background: var(--midnight); color: white; padding: 28px 20px; display: flex; flex-direction: column; }
 .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-decoration: none; padding: 0 8px 24px; }
-.brand-wordmark { display: block; width: 168px; height: 56px; object-fit: cover; object-position: center 55%; filter: invert(1); mix-blend-mode: screen; }
+.brand-wordmark { display: block; width: 168px; height: 77px; object-fit: contain; filter: brightness(0) invert(1); }
 .sidebar nav { display: grid; gap: 6px; margin-top: 18px; }
 .nav-item { text-decoration: none; color: #CFCCDD; border-radius: 10px; padding: 12px 14px; font-size: 14px; }
 .nav-item.active, .nav-item:hover { background: rgba(234,232,242,.10); color: white; }
